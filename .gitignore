@@ -1,2 +1,6 @@
 minio/data
 postgres-data
+# Sydney self-host stack secrets (deploy/sydney/load-secrets.sh)
+/.env
+/.env.*
+!/.env.example

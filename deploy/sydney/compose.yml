@@ -1,7 +1,10 @@
-# MLflow on the Sydney box (insource-dev), compose project `mlflow`.
+# MLflow on the Sydney box (insource-dev), compose project `mlflow-sydney`.
 #
-# Run from the repo root on the box:
-#   docker compose -p mlflow -f deploy/sydney/compose.yml --env-file .env up -d --build
+# Run from the repo root on the box (deploy/sydney/dc wraps this):
+#   docker compose -p mlflow-sydney -f deploy/sydney/compose.yml --env-file .env up -d --build
+# The project name is deliberately not `mlflow`: the repo's root docker-compose.yml (the Railway
+# dev stack) defaults to that name, and a plain `docker compose up` in the checkout would then
+# replace these containers with the dev ones.
 #
 # Why this file looks different from the repo's Railway setup:
 # - It reuses the box's shared infrastructure instead of bringing its own:
@@ -16,7 +19,7 @@
 # - Box rules (infra/README.md): only Traefik publishes host ports; every service sets CPU,
 #   memory and PID limits; no container gets the Docker socket.
 
-name: mlflow
+name: mlflow-sydney
 
 x-logging: &default-logging
   driver: json-file
@@ -28,14 +31,17 @@ services:
   postgres:
     image: postgres:18.7
     environment:
-      POSTGRES_USER: mlflow
+      # `postgres` is the superuser, for admin work only. MLflow logs in as `mlflow`, which owns
+      # the mlflow database but is not a superuser (created by postgres-init/ on first start).
+      POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run deploy/sydney/load-secrets.sh first}
-      POSTGRES_DB: mlflow
+      MLFLOW_DB_PASSWORD: ${MLFLOW_DB_PASSWORD:?run deploy/sydney/load-secrets.sh first}
     # The postgres 18 image keeps data under /var/lib/postgresql/18/docker, so the volume is
     # mounted one level up. Mounting /var/lib/postgresql/data (the pre-18 habit) would leave the
     # real data inside the container and lose it on recreate.
     volumes:
       - pgdata:/var/lib/postgresql
+      - ./postgres-init:/docker-entrypoint-initdb.d:ro
     networks: [mlflow-db]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U mlflow -d mlflow"]
@@ -57,7 +63,8 @@ services:
     volumes:
       - ./mlflow-start.sh:/sydney/mlflow-start.sh:ro
     environment:
-      DB_URL: postgresql://mlflow:${POSTGRES_PASSWORD:?}@postgres:5432/mlflow
+      # Read from the environment by mlflow-start.sh and the server, never put on a command line.
+      MLFLOW_BACKEND_STORE_URI: postgresql://mlflow:${MLFLOW_DB_PASSWORD:?}@postgres:5432/mlflow
       MLFLOW_ARTIFACTS_DESTINATION: s3://mlflow
       MLFLOW_S3_ENDPOINT_URL: http://minio:9000
       AWS_ACCESS_KEY_ID: ${MLFLOW_S3_ACCESS_KEY:?run deploy/sydney/load-secrets.sh first}
@@ -119,7 +126,7 @@ services:
       PGHOST: postgres
       PGPORT: "5432"
       PGUSER: mlflow
-      PGPASSWORD: ${POSTGRES_PASSWORD:?}
+      PGPASSWORD: ${MLFLOW_DB_PASSWORD:?}
       PGDATABASE: mlflow
       MLFLOW_S3_ENDPOINT_URL: http://minio:9000
       MLFLOW_S3_ACCESS_KEY: ${MLFLOW_S3_ACCESS_KEY:?}
@@ -128,9 +135,15 @@ services:
       BACKUP_DIR: /backups
       BACKUP_KEEP_DAYS: "14"
       PG_BACKUP_MIN_BYTES: ${PG_BACKUP_MIN_BYTES:-4096}
-    # The spinning disk (/srv/bulk), never the NVMe the live data sits on.
+    # The spinning disk (/srv/bulk), never the NVMe the live data sits on. The folder must already
+    # exist (README): with create_host_path off, a missing /srv/bulk stops the start instead of
+    # quietly creating an empty folder on the root disk. backup.sh also checks a marker file.
     volumes:
-      - ${BACKUP_HOST_DIR:-/srv/bulk/backups/mlflow}:/backups
+      - type: bind
+        source: ${BACKUP_HOST_DIR:-/srv/bulk/backups/mlflow}
+        target: /backups
+        bind:
+          create_host_path: false
     depends_on:
       postgres: { condition: service_healthy }
     networks: [mlflow-db, mlflow-backend]
@@ -141,7 +154,7 @@ services:
     logging: *default-logging
 
   # One-shot, run by hand once (and again after a wipe):
-  #   docker compose -p mlflow -f deploy/sydney/compose.yml --env-file .env --profile init run --rm init
+  #   deploy/sydney/dc --profile init run --rm init
   # It needs offsite-logging's MinIO admin login, passed in for that run only (see README).
   init:
     # MinIO no longer publishes images to Docker Hub or quay.io. This tag is already cached on the
@@ -149,7 +162,7 @@ services:
     image: minio/mc:RELEASE.2025-08-13T08-35-41Z
     pull_policy: never
     profiles: [init]
-    entrypoint: ["/bin/sh", "/sydney/init.sh"]
+    entrypoint: ["/bin/bash", "/sydney/init.sh"]
     volumes:
       - ./init.sh:/sydney/init.sh:ro
     environment:
@@ -165,7 +178,11 @@ services:
     logging: *default-logging
 
 volumes:
+  # External, so `docker compose down -v` can never delete the database. Created once by hand:
+  #   docker volume create mlflow-sydney-pgdata
   pgdata:
+    external: true
+    name: mlflow-sydney-pgdata
 
 networks:
   traefik-network:
