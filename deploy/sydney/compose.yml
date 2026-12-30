@@ -102,6 +102,14 @@ services:
       traefik.http.routers.mlflow.service: "mlflow"
       traefik.http.routers.mlflow.middlewares: "mlflow-auth,mlflow-headers"
       traefik.http.services.mlflow.loadbalancer.server.port: "5000"
+      # /health without a login, as Railway's caddy did: the apps' tracing health checks call it
+      # unauthenticated and turn tracing off when it fails. It only returns MLflow's "OK".
+      traefik.http.routers.mlflow-health.rule: "Host(`${MLFLOW_HOST:-mlflow.insourcedata.dev}`) && Path(`/health`)"
+      traefik.http.routers.mlflow-health.priority: "1000"
+      traefik.http.routers.mlflow-health.entrypoints: "websecure"
+      traefik.http.routers.mlflow-health.tls.certresolver: "letsencrypt"
+      traefik.http.routers.mlflow-health.service: "mlflow"
+      traefik.http.routers.mlflow-health.middlewares: "mlflow-headers"
       # Every path needs the password, /health included. MLFLOW_BASIC_AUTH is a bcrypt htpasswd
       # line written by load-secrets.sh. removeheader keeps the credential away from MLflow.
       traefik.http.middlewares.mlflow-auth.basicauth.users: "${MLFLOW_BASIC_AUTH:?run deploy/sydney/load-secrets.sh first}"
