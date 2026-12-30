@@ -71,7 +71,7 @@ add MLFLOW_GATEWAY_URI "$GATEWAY"
 add JUDGE_OPENROUTER_API_KEY "$OPENROUTER"
 add MLFLOW_BASIC_AUTH "$HTPASSWD"
 printf '%s\n' "${lines[@]}" > "$tmp"
-[ "$(grep -c "^[A-Z_]*='.\+'$" "$tmp")" -eq 8 ] || { echo "validation of the new .env failed" >&2; exit 1; }
+[ "$(grep -c "^[A-Z0-9_]*='.\+'$" "$tmp")" -eq 8 ] || { echo "validation of the new .env failed" >&2; exit 1; }
 chmod 600 "$tmp"
 mv -f "$tmp" "$ENV_FILE"
 trap - EXIT
