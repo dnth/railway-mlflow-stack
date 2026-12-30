@@ -116,12 +116,18 @@ The order matters: nothing may write to Railway after the final dump, or that wr
 2. **Freeze writes.** Stop every app that writes traces (kcc-prod dashboard, worker-ai and
    onboarder; kcc-staging worker-ai; the chatbot backends; agent-service; cxs-insightaccess web).
    Then stop Railway's `caddy` service, so that nothing reaches Railway, cached DNS included.
-3. **Final copy.** Take the final `pg_dump -Fc` from Railway, then copy the objects again
-   (only new and changed ones move).
+3. **Final copy.** Take the final dump from Railway without the judge job history (agreed with
+   dnth, 2026-12-30: the tables stay, empty; `job_locks` is the only table that references `jobs`):
+   `pg_dump -Fc --exclude-table-data=jobs --exclude-table-data=job_locks`. That cuts it from
+   3.9 GB to about 0.5 GB. Then copy the objects again (only new and changed ones move).
 4. **Restore into a clean database.** Follow the restore steps above into `mlflow_restore`, then
    swap it in. Don't restore over the schema the empty stack created. Check the counts against
-   the Railway inventory (43 workspaces, 113 experiments, 20,179 traces…). Open one stored gateway
-   secret in the UI, which proves the KEK matches. Open a few old traces and their artifacts.
+   the Railway inventory (43 workspaces including the 14 `tenant-*` ones, 113 experiments,
+   20,179 traces…; `jobs` and `job_locks` are empty). Leave every judge sample rate at 0. Open one
+   stored gateway secret in the UI, which proves the KEK matches. Open a few old traces and their
+   artifacts. Then delete the three unused demo prompts in client-insightaccess
+   (`mlflow-demo.prompts.code-reviewer`, `customer-support`, `document-summarizer`) through the
+   MLflow client, so their versions and aliases go with them. Keep the `default` workspace.
 5. **Serve `.ai` with the old login**, so apps not moved yet keep working:
    - add the Railway caddy login's bcrypt line to `.env` as `MLFLOW_LEGACY_BASIC_AUTH`;
    - set the full lists in `.env` (they replace the defaults in `compose.yml`, so keep those too):
