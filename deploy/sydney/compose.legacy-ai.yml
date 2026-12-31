@@ -1,0 +1,23 @@
+# Only for the switch from Railway, while apps still call mlflow.insourcedata.ai with the OLD
+# Railway login. Adds a second router for .ai with its own password check (the bcrypt line of
+# the Railway caddy login), so moving DNS doesn't lock those apps out. .dev keeps the new login.
+# Use it with:  MLFLOW_EXTRA_COMPOSE=deploy/sydney/compose.legacy-ai.yml deploy/sydney/dc up -d
+# Also add mlflow.insourcedata.ai to MLFLOW_ALLOWED_HOSTS and https://mlflow.insourcedata.ai to
+# MLFLOW_CORS_ALLOWED_ORIGINS in .env. Remove all three once the last app has moved to .dev.
+services:
+  mlflow:
+    labels:
+      traefik.http.routers.mlflow-ai.rule: "Host(`mlflow.insourcedata.ai`)"
+      traefik.http.routers.mlflow-ai.entrypoints: "websecure"
+      traefik.http.routers.mlflow-ai.tls.certresolver: "letsencrypt"
+      traefik.http.routers.mlflow-ai.service: "mlflow"
+      traefik.http.routers.mlflow-ai.middlewares: "mlflow-auth-ai,mlflow-headers"
+      traefik.http.routers.mlflow-ai-health.rule: "Host(`mlflow.insourcedata.ai`) && Path(`/health`)"
+      traefik.http.routers.mlflow-ai-health.priority: "1000"
+      traefik.http.routers.mlflow-ai-health.entrypoints: "websecure"
+      traefik.http.routers.mlflow-ai-health.tls.certresolver: "letsencrypt"
+      traefik.http.routers.mlflow-ai-health.service: "mlflow"
+      traefik.http.routers.mlflow-ai-health.middlewares: "mlflow-headers"
+      traefik.http.middlewares.mlflow-auth-ai.basicauth.users: "${MLFLOW_LEGACY_BASIC_AUTH:?add the Railway login's bcrypt line to .env as MLFLOW_LEGACY_BASIC_AUTH}"
+      traefik.http.middlewares.mlflow-auth-ai.basicauth.removeheader: "true"
+      traefik.http.middlewares.mlflow-auth-ai.basicauth.realm: "mlflow"

@@ -1,0 +1,6 @@
+#!/bin/sh
+# Wrapper so every command uses this stack's project name, file and .env:
+#   deploy/sydney/dc ps | logs -f mlflow | up -d --build | ...
+# Run from the repo checkout (~/projects/mlflow).
+cd "$(dirname "$0")/../.." || exit 1
+exec docker compose -p mlflow-sydney -f deploy/sydney/compose.yml ${MLFLOW_EXTRA_COMPOSE:+-f "$MLFLOW_EXTRA_COMPOSE"} --env-file "${ENV_FILE:-.env}" "$@"
